@@ -360,6 +360,30 @@ window.GPData = window.GPData || (function () {
     // dokumen kunci: posyandu, warga, kunjungan, foto, konten, setting, akun, usulan, konfirmasi, log
     return {v: 2, get, set, watch, log, sync: SY};
 })();
+/* Foto (B5): kontrak GPFoto.uploadFoto(rekam, blob) dari web Kader. Foto dikompres ulang (muat satu permintaan Apps Script, ±500 KB),
+   dikirim base64 ke aksi 'foto.unggah' (Drive, privat) dan mengembalikan {fileId, nama, folder}. */
+window.GPFoto = window.GPFoto || {};
+window.GPFoto.siap = function () { try { return !!(GPData.sync && GPData.sync.siap()); } catch (e) { return false; } };
+window.GPFoto.uploadFoto = async function (rekam, blob) {
+    if (!window.GPFoto.siap()) throw new Error('Belum tersambung ke server.');
+    const MAKS = 500000, TIPE = {'image/jpeg': 1, 'image/png': 1, 'image/webp': 1};
+    let b = blob;
+    if (!(b && b.size <= MAKS && TIPE[b.type])) {
+        const bm = await createImageBitmap(blob); let sisi = 1600, q = 0.8; b = null;
+        for (let i = 0; i < 7 && !b; i++) {
+            const sc = Math.min(1, sisi / Math.max(bm.width, bm.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bm.width * sc)); c.height = Math.max(1, Math.round(bm.height * sc));
+            c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+            const x = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); c.width = c.height = 0;
+            if (x && x.size <= MAKS) b = x; else { sisi = Math.round(sisi * 0.8); q = Math.max(0.5, q - 0.06); }
+        }
+        try { bm.close && bm.close(); } catch (e) {}
+        if (!b) throw new Error('Foto terlalu besar untuk dikirim.');
+    }
+    const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => no(new Error('Gagal membaca foto.')); fr.readAsDataURL(b); });
+    const r = await GPData.sync.panggil('foto.unggah', {id: rekam.id, tgl: rekam.tgl, posyandu: rekam.posyandu, tipe: b.type, data});
+    if (!r || !r.ok) throw new Error((r && r.pesan) || 'Gagal mengunggah foto.');
+    return r;
+};
 /* GP-SYNC:END */
 /* GP-SERVER:BEGIN */
 window.GPServer = window.GPServer || (function () {
@@ -4695,7 +4719,7 @@ function fotoRender(){
  <label class="flex items-center gap-2"><input id="fo-kompres" type="checkbox" ${s.kompres?'checked':''}> Kompres foto sebelum unggah (disarankan)</label>
  <div class="grid sm:grid-cols-2 gap-3"><label>Sisi terpanjang (piksel, 640-6000)<input id="fo-sisi" type="number" min="640" max="6000" step="10" class="fld mt-1" value="${s.sisi}"></label><label>Kualitas JPEG (0,5-1)<input id="fo-q" type="number" min="0.5" max="1" step="0.05" class="fld mt-1" value="${s.kualitas}"></label></div>
  <p class="font-normal text-dark-slate/60">Bawaan: kompres aktif, 2000 px, kualitas 0,9 (tetap tajam untuk laporan). Foto yang lebih kecil dari batas tidak diperbesar.</p><p id="fo-msg" class="hidden text-rose-600"></p>
- <div class="flex flex-wrap gap-2"><button class="btn-primary px-4 py-2 font-bold cursor-pointer">Simpan pengaturan foto</button><button type="button" class="chip" onclick="foReset()">Kembalikan bawaan</button></div></form>`;foPrev();
+ <div class="flex flex-wrap gap-2"><button class="btn-primary px-4 py-2 font-bold cursor-pointer">Simpan pengaturan foto</button><button type="button" class="chip" onclick="foReset()">Kembalikan bawaan</button></div></form><div id="dk-box" class="pt-5 mt-2 border-t border-olive-green/25"></div>`;foPrev();dkRender();
 }
 function foPrev(){const e=$('fo-prev'),f=$('fo-format');if(e&&f)e.textContent=foContoh(f.value.trim())}
 function foSimpan(e){
@@ -4706,6 +4730,102 @@ function foSimpan(e){
  if(!GPData.set('setting.foto',o))return toast('Penyimpanan browser penuh.',true);LOG({aksi:'setting_foto',format:fmt,kompres:o.kompres,sisi:si,kualitas:q});toast('Pengaturan foto tersimpan.');
 }
 function foReset(){if(!confirm('Kembalikan pengaturan foto ke bawaan?'))return;GPData.set('setting.foto',Object.assign({},FO_DEF,{diperbarui:new Date().toISOString(),oleh:oleh()}));LOG({aksi:'setting_foto',format:FO_DEF.format,reset:true});fotoRender();toast('Dikembalikan ke bawaan.')}
+
+/* ================= DOKUMENTASI UTAMA (B5) ================= */
+/* Admin memilih foto kegiatan yang tampil di galeri Web Utama. Foto tetap privat di Drive; hanya yang dipilih dibuka lewat aksi foto.terbit.
+   Daftar tampil disimpan di konten.dokumentasi = [{id,judul,ket,fileId,tgl,pos,aktif}] dan ikut ringkasan publik. */
+const DK={form:null,img:{},muat:{},sibuk:false,unggah:false,pos:''};
+const DK_MAKS=60;
+const dkUrl=(id,w)=>'https://lh3.googleusercontent.com/d/'+encodeURIComponent(id)+'=w'+(w||480);
+const dkList=()=>kList('dokumentasi').filter(x=>typeof x.fileId==='string'&&x.fileId);
+const dkBisa=()=>{try{return !!(window.GPFoto&&GPFoto.siap&&GPFoto.siap())}catch(e){return false}};
+const dkAntre=()=>{let L=[];try{L=GPData.get('foto',[])}catch(e){}const ada=new Set(dkList().map(x=>x.fileId));return (Array.isArray(L)?L:[]).filter(x=>x&&typeof x==='object'&&x.status==='terunggah'&&typeof x.fileId==='string'&&x.fileId&&!ada.has(x.fileId))};
+function dkAmbilForm(){const f=DK.form;if(!f)return;const j=$('dk-judul'),k=$('dk-ket');if(j)f.judul=j.value;if(k)f.ket=k.value}
+function dkRender(){
+ const box=$('dk-box');if(!box)return;dkAmbilForm();
+ const L=dkList(),ok=dkBisa(),P=pyList();
+ const Q=dkAntre().filter(x=>!DK.pos||x.posyandu===DK.pos),Qt=Q.slice(0,40);
+ const kartuTampil=x=>`<div class="rounded-xl border border-olive-green/30 bg-white overflow-hidden flex flex-col" data-dk="${esc(x.id)}"><img src="${esc(dkUrl(x.fileId,400))}" alt="${esc(x.judul||'Foto')}" loading="lazy" class="w-full h-32 object-cover bg-slate-100"><div class="p-2 space-y-1 text-[11px] flex-1"><div class="font-extrabold text-dark-slate">${esc(x.judul||'(tanpa judul)')}</div><div class="text-dark-slate/70">${esc(x.ket||'')}</div><div class="text-dark-slate/50">${esc(x.pos||'')}${x.tgl?' · '+esc(tglPendek(x.tgl)):''}</div><div class="font-bold ${x.aktif===false?'text-amber-600':'text-emerald-700'}">${x.aktif===false?'Disembunyikan':'Tampil di Utama'}</div></div><div class="flex flex-wrap gap-1 p-2 pt-0"><button type="button" class="chip" onclick="dkUbah('${esc(x.id)}')">Ubah</button><button type="button" class="chip" onclick="dkAktif('${esc(x.id)}')">${x.aktif===false?'Tampilkan lagi':'Sembunyikan'}</button><button type="button" class="chip" onclick="dkTarik('${esc(x.id)}')">Tarik</button></div></div>`;
+ const kartuAntre=x=>{const g=DK.img[x.fileId],lagi=DK.muat[x.fileId];return `<div class="rounded-xl border border-olive-green/30 bg-white overflow-hidden flex flex-col" data-fid="${esc(x.fileId)}">${g?`<img src="${esc(g)}" alt="Foto kegiatan" class="w-full h-32 object-cover bg-slate-100">`:`<div class="w-full h-32 bg-slate-100 flex items-center justify-center text-[11px] text-dark-slate/50">${lagi?'Memuat...':'Belum dibuka'}</div>`}<div class="p-2 space-y-1 text-[11px] flex-1"><div class="font-bold text-dark-slate">${esc(x.posyandu||'')}</div><div class="text-dark-slate/60">${x.tgl?esc(tglPendek(x.tgl)):''}${x.sesi?' · '+esc(x.sesi):''}</div><div class="text-dark-slate/70">${esc(x.ket||'')}</div></div><div class="flex flex-wrap gap-1 p-2 pt-0">${g?'':`<button type="button" class="chip" ${ok?'':'disabled'} onclick="dkLihat('${esc(x.fileId)}')">Lihat</button>`}<button type="button" class="chip on" ${ok?'':'disabled'} onclick="dkTampil('${esc(x.fileId)}')">Tampilkan di Utama</button></div></div>`};
+ let h=`<div class="space-y-4"><div><h3 class="font-extrabold text-base text-dark-slate">Dokumentasi Web Utama</h3><p class="text-xs text-dark-slate/70">Pilih foto kegiatan yang boleh dilihat umum di Web Utama. Foto lain tetap privat di Drive. Perubahan tampil di Web Utama dalam kurang lebih 15 menit.</p></div>
+ <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-dark-slate"><b>Sebelum menampilkan:</b> hindari wajah anak yang bisa dikenali, dan jangan tampilkan foto yang memuat hasil pemeriksaan, nama, atau data pribadi. Pilih foto suasana, kegiatan, atau dari sudut belakang.</div>`;
+ if(!ok)h+=`<p class="text-xs text-rose-600 font-bold">Belum tersambung ke server. Masuk dan pastikan ada internet untuk menampilkan, menarik, atau mengunggah foto.</p>`;
+ if(DK.form){const f=DK.form;h+=`<form onsubmit="dkSimpanForm(event)" class="rounded-xl border border-olive-green/40 p-3 space-y-3 text-xs font-bold bg-white"><div class="flex gap-3 items-start"><img src="${esc(f.src||'')}" class="w-28 h-28 object-cover rounded-lg bg-slate-100" alt="Pratinjau"><div class="flex-1 space-y-2"><label class="block">Judul (tampil di Web Utama)<input id="dk-judul" class="fld mt-1" maxlength="80" value="${esc(f.judul)}"></label><label class="block">Keterangan singkat<textarea id="dk-ket" class="fld mt-1" rows="2" maxlength="200">${esc(f.ket)}</textarea></label></div></div><p id="dk-msg" class="hidden text-rose-600 font-normal"></p><div class="flex gap-2"><button id="dk-simpan" class="btn-primary px-4 py-2 font-bold cursor-pointer">${f.mode=='ubah'?'Simpan perubahan':'Tampilkan di Utama'}</button><button type="button" class="chip" onclick="dkBatal()">Batal</button></div></form>`}
+ h+=`<div><h4 class="font-extrabold text-sm text-dark-slate mb-2">Sedang tampil (${L.filter(x=>x.aktif!==false).length}${L.some(x=>x.aktif===false)?' + '+L.filter(x=>x.aktif===false).length+' disembunyikan':''})</h4>${L.length?`<div id="dk-tampil" class="grid grid-cols-2 md:grid-cols-4 gap-3">${L.map(kartuTampil).join('')}</div>`:'<p class="text-xs text-dark-slate/60">Belum ada foto yang ditampilkan. Web Utama memakai dokumentasi bawaan.</p>'}</div>`;
+ h+=`<div><div class="flex flex-wrap items-center gap-2 mb-2"><h4 class="font-extrabold text-sm text-dark-slate">Foto dari Kader (${Q.length})</h4><select id="dk-fpos" class="fld" style="width:auto" onchange="dkFpos(this.value)"><option value="">Semua posyandu</option>${P.map(n=>`<option value="${esc(n)}" ${DK.pos===n?'selected':''}>${esc(n)}</option>`).join('')}</select></div>${Qt.length?`<div id="dk-antre" class="grid grid-cols-2 md:grid-cols-4 gap-3">${Qt.map(kartuAntre).join('')}</div>${Q.length>Qt.length?`<p class="text-[11px] text-dark-slate/60 mt-1">Menampilkan 40 foto terbaru. Pilih posyandu untuk mempersempit.</p>`:''}`:'<p class="text-xs text-dark-slate/60">Tidak ada foto baru dari Kader yang menunggu dipilih.</p>'}</div>`;
+ h+=`<div class="rounded-xl border border-olive-green/30 p-3 space-y-2 text-xs font-bold"><div>Unggah foto sendiri</div><div class="flex flex-wrap items-center gap-2"><select id="dk-pos" class="fld" style="width:auto">${P.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select><label class="chip ${ok&&!DK.unggah?'':'opacity-50'} cursor-pointer"><input id="dk-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${ok&&!DK.unggah?'':'disabled'} onchange="dkUnggah(this)">${DK.unggah?'Mengunggah...':'Pilih foto'}</label><span class="font-normal text-dark-slate/60">JPG, PNG, atau WebP, maksimal 5 MB. Foto dikecilkan otomatis.</span></div></div></div>`;
+ box.innerHTML=h;
+}
+function dkSeg(){try{if(aktifSec()!='foto')return;const a=document.activeElement,b=$('dk-box');if(a&&b&&b.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;dkRender()}catch(e){}}
+function dkFpos(v){DK.pos=v;dkRender()}
+async function dkMuat(fid){
+ if(DK.img[fid])return true;if(DK.muat[fid])return false;DK.muat[fid]=1;dkRender();let ok=false;
+ try{const r=await GPData.sync.panggil('foto.ambil',{fileId:fid});if(r&&r.ok&&r.base64){DK.img[fid]='data:'+r.tipe+';base64,'+r.base64;ok=true}else toast((r&&r.pesan)||'Foto tidak bisa dibuka.',true)}catch(e){toast('Tidak tersambung ke server.',true)}
+ delete DK.muat[fid];dkRender();return ok;
+}
+function dkLihat(fid){dkMuat(fid)}
+async function dkTampil(fid){
+ const r=dkAntre().find(x=>x.fileId===fid);if(!r)return;if(!dkBisa())return toast('Belum tersambung ke server.',true);
+ if(!(await dkMuat(fid)))return;
+ DK.form={mode:'baru',fileId:fid,src:DK.img[fid],judul:'',ket:'',tgl:r.tgl||hariIni(),pos:r.posyandu||''};dkRender();
+ const j=$('dk-judul');if(j){try{j.scrollIntoView({block:'center'});j.focus()}catch(e){}}
+}
+function dkUbah(id){const x=dkList().find(y=>y.id===id);if(!x)return;DK.form={mode:'ubah',id,fileId:x.fileId,src:dkUrl(x.fileId,400),judul:x.judul||'',ket:x.ket||'',tgl:x.tgl||'',pos:x.pos||''};dkRender();const j=$('dk-judul');if(j){try{j.scrollIntoView({block:'center'});j.focus()}catch(e){}}}
+function dkBatal(){DK.form=null;dkRender()}
+async function dkSimpanForm(e){
+ e.preventDefault();dkAmbilForm();const f=DK.form;if(!f||DK.sibuk)return;const m=$('dk-msg');
+ const judul=clean(f.judul,80),ket=clean(f.ket,200);
+ const salah=(t)=>{if(m){m.textContent=t;m.classList.remove('hidden')}};
+ if(!judul)return salah('Judul wajib diisi.');
+ if(f.mode=='ubah'){
+  const list=kList('dokumentasi');const x=list.find(y=>y.id===f.id);if(!x){DK.form=null;return dkRender()}
+  x.judul=judul;x.ket=ket;if(!kSimpan('dokumentasi',list))return;LOG({aksi:'dok_ubah',fileId:f.fileId,judul});DK.form=null;dkRender();toast('Perubahan disimpan.');return;
+ }
+ if(dkList().filter(x=>x.aktif!==false).length>=DK_MAKS)return salah('Maksimal '+DK_MAKS+' foto tampil. Tarik atau sembunyikan sebagian dulu.');
+ if(!dkBisa())return salah('Belum tersambung ke server.');
+ DK.sibuk=true;const b=$('dk-simpan');if(b){b.disabled=true;b.textContent='Memproses...'}
+ try{
+  const r=await GPData.sync.panggil('foto.terbit',{fileId:f.fileId});
+  if(!r||!r.ok){DK.sibuk=false;if(b){b.disabled=false;b.textContent='Tampilkan di Utama'}return salah((r&&r.pesan)||'Gagal menampilkan foto.')}
+  const list=kList('dokumentasi').filter(x=>x.fileId!==f.fileId);
+  list.unshift({id:'D'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),judul,ket,fileId:f.fileId,tgl:f.tgl||hariIni(),pos:f.pos||'',aktif:true});
+  if(!kSimpan('dokumentasi',list)){DK.sibuk=false;return}
+  LOG({aksi:'dok_tampil',fileId:f.fileId,judul,posyandu:f.pos||''});DK.form=null;toast('Foto ditampilkan di Web Utama (muncul dalam ±15 menit).');
+ }catch(err){DK.sibuk=false;if(b){b.disabled=false;b.textContent='Tampilkan di Utama'}return salah(err&&err.jaringan?'Tidak tersambung ke server. Coba lagi.':'Gagal menampilkan foto.')}
+ DK.sibuk=false;dkRender();
+}
+function dkAktif(id){
+ const list=kList('dokumentasi'),x=list.find(y=>y.id===id);if(!x)return;
+ if(x.aktif===false&&list.filter(y=>y.aktif!==false).length>=DK_MAKS)return toast('Maksimal '+DK_MAKS+' foto tampil.',true);
+ x.aktif=x.aktif===false;if(!kSimpan('dokumentasi',list))return;LOG({aksi:x.aktif?'dok_tampil_lagi':'dok_sembunyi',fileId:x.fileId});dkRender();toast(x.aktif?'Foto ditampilkan lagi.':'Foto disembunyikan dari Web Utama.');
+}
+async function dkTarik(id){
+ const list=kList('dokumentasi'),x=list.find(y=>y.id===id);if(!x)return;
+ if(!confirm('Tarik foto ini? Foto kembali privat dan hilang dari Web Utama.'))return;
+ if(!dkBisa())return toast('Belum tersambung ke server.',true);
+ try{
+  const r=await GPData.sync.panggil('foto.tarik',{fileId:x.fileId});
+  if(!r||(!r.ok&&r.kode!=='TIDAK_ADA'))return toast((r&&r.pesan)||'Gagal menarik foto.',true);
+ }catch(e){return toast('Tidak tersambung ke server.',true)}
+ if(!kSimpan('dokumentasi',kList('dokumentasi').filter(y=>y.id!==id)))return;
+ LOG({aksi:'dok_tarik',fileId:x.fileId});dkRender();toast('Foto ditarik dan kembali privat.');
+}
+async function dkUnggah(inp){
+ const f=inp.files&&inp.files[0];inp.value='';if(!f)return;
+ if(!/^image\/(jpeg|png|webp)$/.test(f.type))return toast('Pilih gambar JPG, PNG, atau WebP.',true);
+ if(f.size>5*1024*1024)return toast('Gambar maksimal 5 MB.',true);
+ if(!dkBisa())return toast('Belum tersambung ke server.',true);
+ const sel=$('dk-pos'),pos=sel&&sel.value||pyList()[0]||'';DK.unggah=true;dkRender();
+ try{
+  const id='A'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const r=await GPFoto.uploadFoto({id,tgl:hariIni(),posyandu:pos},f);
+  if(!r||!r.fileId)throw new Error('Server tidak mengembalikan berkas.');
+  DK.img[r.fileId]=URL.createObjectURL(f);DK.form={mode:'baru',fileId:r.fileId,src:DK.img[r.fileId],judul:'',ket:'',tgl:hariIni(),pos};
+  LOG({aksi:'dok_unggah',fileId:r.fileId,posyandu:pos});
+ }catch(e){toast(e&&e.jaringan?'Tidak tersambung ke server.':(e&&e.message)||'Gagal mengunggah foto.',true)}
+ DK.unggah=false;dkRender();
+}
+GPData.watch('foto',dkSeg);GPData.watch('konten',dkSeg);GPData.watch('posyandu',dkSeg);
 
 /* ================= GRAFIK ================= */
 const GK='setting.grafik';
@@ -4753,7 +4873,7 @@ function logCsv(){
 /* ===== sambung ke Setting Web dan tab ===== */
 function sec(k){if(k=='akun')akunRender();else if(k=='foto')fotoRender();else if(k=='grafik')grafikRender();else if(k=='log')logRender()}
 Object.assign(window,{pbSub:k=>{PB.sub=k;pbClose();pbRender()},pbNew:()=>{PB.edit=null;pbForm(null)},pbSave,pbDel,pbAktif,pbClose,pbEdit,pbRentang:v=>{PB.rentang=v;pbList()},
- akTambah,akSandi,akHapus,akLingkup,gpSetupToggle,foSimpan,foReset,foPrev,gkSimpan,gkToggle,setupAwal,
+ akTambah,akSandi,akHapus,akLingkup,gpSetupToggle,foSimpan,foReset,foPrev,dkTampil,dkUbah,dkAktif,dkTarik,dkLihat,dkSimpanForm,dkBatal,dkUnggah,dkFpos,gkSimpan,gkToggle,setupAwal,
  logQ:v=>{LG.q=v;LG.hal=1;const i=$('lg-q'),pos=i?i.selectionStart:0;logRender();const j=$('lg-q');if(j){j.focus();try{j.setSelectionRange(pos,pos)}catch(e){}}},logA:v=>{LG.aksi=v;LG.hal=1;logRender()},logH:d=>{LG.hal+=d;logRender()},logCsv});
 window.A1={sec,cekLogin,adaAdmin:ADMIN_ADA,authUI,akunBaca,pbRender};
 const aktifSec=()=>{const b=document.querySelector('#set-secs .chip.on');return b?(b.getAttribute('onclick')||'').replace(/^setSec\('|'\)$/g,''):''};
