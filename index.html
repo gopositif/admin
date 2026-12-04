@@ -1115,8 +1115,8 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
                         <p id="admin-login-msg" role="alert" class="hidden text-xs font-bold text-rose-200 bg-rose-950/60 border border-rose-400/40 rounded-xl px-3 py-2"></p>
                     </form>
                     <div class="text-center text-[11px] font-bold text-slate-200 space-x-4 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
-                        <button type="button" id="gp-setup-link" class="hidden underline" onclick="gpSetupToggle()">Penyiapan awal server (Admin pertama)</button>
-                        <button type="button" id="gp-srv-link" class="underline" onclick="GPServer.dialog()">Alamat server</button>
+                        <button type="button" id="gp-setup-link" class="gp-adm-only hidden underline" onclick="gpSetupToggle()">Penyiapan awal server (Admin pertama)</button>
+                        <button type="button" id="gp-srv-link" class="gp-adm-only underline" onclick="GPServer.dialog()">Alamat server</button>
                     </div>
                     <form id="admin-setup-box" onsubmit="setupAwal(event)" class="hidden space-y-3" autocomplete="off">
                         <p id="su-info" class="text-xs font-bold text-amber-100 bg-black/50 border border-amber-300/40 rounded-xl px-3 py-2">Belum ada akun Admin di perangkat ini. Buat akun Admin pertama. Form ini hanya muncul sekali, selama belum ada akun Admin.</p>
@@ -3601,7 +3601,7 @@ const fmtTgl=v=>{const d=parseDate(v);return d?pad(d.getDate())+'/'+pad(d.getMon
 const fmtLong=v=>{const d=parseDate(v);return d?d.getDate()+' '+BLN[d.getMonth()]+' '+d.getFullYear():(v?String(v):'-')};
 const openM=id=>{$(id).classList.add('open');document.body.classList.add('gx-lock')};
 const closeM=id=>{$(id).classList.remove('open');if(!document.querySelector('.gx-modal.open'))document.body.classList.remove('gx-lock')};
-const KAT=['Balita','Remaja','Usia Produktif','Ibu Hamil','Ibu Menyusui','Lansia','Usia Dewasa'];
+const KAT=['Balita','Remaja','Anak Sekolah','Usia Produktif','Ibu Hamil','Ibu Menyusui','Lansia','Usia Dewasa'];
 const POS=(()=>{try{const a=GPData.get('posyandu',null),o=Array.isArray(a)?a.map(x=>typeof x==='string'?x:x&&x.nama).filter(x=>typeof x==='string'&&x.trim()):[];if(o.length)return o}catch(e){}return ['POSYANDU MAWAR','POSYANDU MINERAL 01','POSYANDU MINERAL 02','POSYANDU VITAMIN','POSYANDU PROTEIN','POSYANDU SEJAHTERA']})();
 
 /* ============================================================
@@ -4646,13 +4646,19 @@ async function akunRenderServer(){
  const box=$('sp-akun');if(!box)return;box.innerHTML='<p class="text-xs text-dark-slate/70">Memuat akun dari server…</p>';
  const r=await GPServer.akunDaftar();
  if(!r.ok){box.innerHTML='<p class="text-xs font-bold text-rose-600">'+esc(r.pesan)+'</p><button class="chip mt-2" onclick="akunRender()">Coba lagi</button>';return}
- const L=r.akun,me=oleh().toLowerCase(),py=pyList();
- box.innerHTML=`<div class="space-y-4"><div><h3 class="font-extrabold text-base text-dark-slate">Akun Login Web Kader dan Web Admin</h3><p class="text-xs text-dark-slate/70 mt-1">Akun dipakai bersama oleh Web Admin, Web Kader, dan Aplikasi Karta. Akun disimpan di server; kata sandi disimpan sebagai hash dan tidak pernah ditampilkan. Mengganti sandi atau peran mencabut sesi lama akun itu.</p></div>
+ const L=r.akun,me=oleh().toLowerCase(),py=pyList(),jabOpt=(v)=>JABATAN.concat(v&&!JABATAN.includes(v)?[v]:[]).map(j=>`<option value="${esc(j)}"${j===v?' selected':''}>${esc(j)}</option>`).join('');
+ box.innerHTML=`<div class="space-y-4"><div><h3 class="font-extrabold text-base text-dark-slate">Akun Login Web Kader dan Web Admin</h3><p class="text-xs text-dark-slate/70 mt-1">Akun dipakai bersama oleh Web Admin, Web Kader, dan Aplikasi Karta. Akun disimpan di server; kata sandi disimpan sebagai hash dan tidak pernah ditampilkan. Mengganti sandi atau peran mencabut sesi lama akun itu. <b>Peran</b> menentukan hak akses (Admin/Kader); <b>Jabatan</b> hanya label (Pemilik Web, Admin, Bidan, Kader, Lainnya). Daftar lengkap tanpa sandi juga tersedia di Google Sheet, tab <b>Daftar Akun</b>.</p></div>
  <p class="text-[11px] font-bold px-3 py-2 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200"><i class="fa-solid fa-cloud mr-1"></i>Terhubung ke server. Isi <b>Posyandu bertugas</b> untuk membatasi Kader pada posyandu tertentu (pisahkan dengan titik koma); kosong berarti semua posyandu.</p>
  <datalist id="ak-py">${py.map(p=>`<option value="${esc(p)}">`).join('')}</datalist>
- <div class="space-y-2">${L.length?L.map(a=>`<div class="rounded-xl bg-soft-purple/50 p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center gap-2"><div class="min-w-0 flex-1"><p class="font-extrabold text-dark-slate truncate">${esc(a.nama)} <span class="pill ml-1">${esc(a.role)}</span>${a.id.toLowerCase()==me?'<span class="pill ml-1">Anda</span>':''}</p><p class="text-dark-slate/70 break-all">ID: ${esc(a.id)}</p></div><div class="flex flex-wrap items-center gap-1.5"><input id="ak-pw-${esc(a.id)}" type="password" class="fld !w-40" placeholder="Sandi baru" autocomplete="new-password" aria-label="Sandi baru ${esc(a.id)}"><button class="chip" data-id="${esc(a.id)}" onclick="akSandi(this.dataset.id)">Ganti sandi</button><button class="ib text-rose-600" aria-label="Hapus akun ${esc(a.id)}" data-id="${esc(a.id)}" onclick="akHapus(this.dataset.id)"><i class="fa-solid fa-trash"></i></button></div></div>
+ <div class="space-y-2">${L.length?L.map(a=>`<div class="rounded-xl bg-soft-purple/50 p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center gap-2"><div class="min-w-0 flex-1"><p class="font-extrabold text-dark-slate truncate">${esc(a.nama)} <span class="pill ml-1">${esc(a.jabatan||a.role)}</span><span class="pill ml-1">${esc(a.role)}</span>${a.id.toLowerCase()==me?'<span class="pill ml-1">Anda</span>':''}</p><p class="text-dark-slate/70 break-all">ID: ${esc(a.id)}</p></div><div class="flex flex-wrap items-center gap-1.5"><input id="ak-pw-${esc(a.id)}" type="password" class="fld !w-40" placeholder="Sandi baru" autocomplete="new-password" aria-label="Sandi baru ${esc(a.id)}"><button class="chip" data-id="${esc(a.id)}" onclick="akSandi(this.dataset.id)">Ganti sandi</button><button class="ib text-rose-600" aria-label="Hapus akun ${esc(a.id)}" data-id="${esc(a.id)}" onclick="akHapus(this.dataset.id)"><i class="fa-solid fa-trash"></i></button></div></div>
+ <div class="flex flex-wrap items-center gap-1.5"><span class="font-bold">Jabatan:</span><select class="fld !w-44" aria-label="Jabatan ${esc(a.id)}" data-id="${esc(a.id)}" data-nama="${esc(a.nama)}" data-role="${esc(a.role)}" data-py="${esc((a.posyandu||[]).join(';'))}" onchange="akJabatan(this)">${jabOpt(a.jabatan)}</select></div>
  ${a.role==='Kader'?`<div class="flex flex-wrap items-center gap-1.5"><span class="font-bold">Posyandu bertugas:</span><input id="ak-lp-${esc(a.id)}" list="ak-py" class="fld !w-72" value="${esc((a.posyandu||[]).join('; '))}" placeholder="kosong = semua posyandu" aria-label="Posyandu bertugas ${esc(a.id)}"><button class="chip" data-id="${esc(a.id)}" data-nama="${esc(a.nama)}" onclick="akLingkup(this.dataset.id,this.dataset.nama)">Simpan</button></div>`:''}</div>`).join(''):'<p class="text-xs text-dark-slate/60">Belum ada akun.</p>'}</div>
- <form onsubmit="akTambah(event)" class="rounded-2xl border border-primary-indigo/25 p-4 space-y-3 text-xs font-bold" autocomplete="off"><p class="font-extrabold text-sm text-dark-slate">Tambah akun</p><div class="grid sm:grid-cols-2 gap-3"><label>Nama<input id="ak-nama" class="fld mt-1" maxlength="60" required></label><label>Peran<select id="ak-role" class="fld mt-1"><option value="Kader">Kader (Web Kader dan Karta)</option><option value="Admin">Admin (Web Admin, Web Kader, Karta)</option></select></label><label>ID masuk<input id="ak-id" class="fld mt-1" maxlength="32" required autocomplete="off" placeholder="min. 4 karakter"></label><label>Kata sandi<input id="ak-pw" type="password" class="fld mt-1" maxlength="64" required autocomplete="new-password" placeholder="min. 8 karakter"></label><label class="sm:col-span-2">Posyandu bertugas (Kader; kosong = semua)<input id="ak-lp" list="ak-py" class="fld mt-1" maxlength="200" placeholder="mis. Posyandu Mawar; Posyandu Melati"></label></div><p id="ak-msg" class="hidden text-rose-600"></p><button class="btn-primary px-4 py-2 font-bold cursor-pointer">Tambah akun</button></form></div>`;
+ <form onsubmit="akTambah(event)" class="rounded-2xl border border-primary-indigo/25 p-4 space-y-3 text-xs font-bold" autocomplete="off"><p class="font-extrabold text-sm text-dark-slate">Tambah akun</p><div class="grid sm:grid-cols-2 gap-3"><label>Nama<input id="ak-nama" class="fld mt-1" maxlength="60" required></label><label>Peran<select id="ak-role" class="fld mt-1"><option value="Kader">Kader (Web Kader dan Karta)</option><option value="Admin">Admin (Web Admin, Web Kader, Karta)</option></select></label><label>ID masuk<input id="ak-id" class="fld mt-1" maxlength="32" required autocomplete="off" placeholder="min. 4 karakter"></label><label>Kata sandi<input id="ak-pw" type="password" class="fld mt-1" maxlength="64" required autocomplete="new-password" placeholder="min. 8 karakter"></label><label>Jabatan<select id="ak-jab" class="fld mt-1">${jabOpt('')}</select></label><label class="sm:col-span-2">Posyandu bertugas (Kader; kosong = semua)<input id="ak-lp" list="ak-py" class="fld mt-1" maxlength="200" placeholder="mis. Posyandu Mawar; Posyandu Melati"></label></div><p id="ak-msg" class="hidden text-rose-600"></p><button class="btn-primary px-4 py-2 font-bold cursor-pointer">Tambah akun</button></form></div>`;
+}
+const JABATAN=['Pemilik Web','Admin','Bidan','Kader','Lainnya'];
+async function akJabatan(el){
+ const id=el.dataset.id,r=await GPServer.akunSimpan({id,nama:el.dataset.nama,role:el.dataset.role,jabatan:el.value,posyandu:el.dataset.py});
+ if(!r.ok){toast(r.pesan,true);return akunRender()}LOG({aksi:'akun_jabatan',sasaran:id,jenis:el.value});akunRender();toast('Jabatan '+id+' disimpan.');
 }
 const lpDari=t=>String(t||'').split(/[;,]/).map(x=>clean(x,60)).filter(Boolean);
 async function akLingkup(id,nama){
@@ -4674,7 +4680,7 @@ async function akTambahS(e){
  const err=nama.length<2?'Nama minimal 2 karakter.':!ID_OK(id)?'ID 4-32 karakter: huruf, angka, titik, garis bawah, atau tanda hubung.':pw.length<8?'Kata sandi minimal 8 karakter.':pw.length>64?'Kata sandi maksimal 64 karakter.':pw.toLowerCase()===id.toLowerCase()?'Kata sandi tidak boleh sama dengan ID.':'';
  if(err)return akMsg(err);
  const d=await GPServer.akunDaftar();if(d.ok&&d.akun.some(a=>a.id.toLowerCase()===id.toLowerCase()))return akMsg('ID sudah dipakai.');
- const r=await GPServer.akunSimpan({id,nama,role,sandi:pw,posyandu:role==='Kader'?lpDari($('ak-lp')?$('ak-lp').value:'').join(';'):''});
+ const jab=$('ak-jab')?$('ak-jab').value:'';const r=await GPServer.akunSimpan({id,nama,role,jabatan:jab,sandi:pw,posyandu:role==='Kader'?lpDari($('ak-lp')?$('ak-lp').value:'').join(';'):''});
  if(!r.ok)return akMsg(r.pesan);LOG({aksi:'akun_tambah',sasaran:id,jenis:role});akunRender();toast('Akun '+id+' ditambahkan.');
 }
 function akTambah(e){
@@ -5016,6 +5022,44 @@ try{['kunjungan','warga','posyandu'].forEach(k=>GPData.watch(k,()=>{fillFilter()
 const _st=window.switchTab;if(typeof _st==='function')window.switchTab=function(t){const r=_st.apply(this,arguments);if(t==='beranda')setTimeout(beranda,40);return r};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
+</script>
+<script id="gp-ui">
+/* GP-UI:BEGIN */
+/* Pembantu tampilan bersama (identik di 5 web): (1) tautan pengelola disembunyikan dari publik, (2) ikon mata di semua kolom sandi/PIN. */
+(function () {
+    'use strict';
+    if (window.__gpUi) return; window.__gpUi = true;
+    // (1) Tautan "Alamat server" dan "Penyiapan awal" hanya untuk pengelola: buka halaman dengan akhiran  #pengelola  (contoh: gopositif.github.io/admin/#pengelola)
+    const tandai = () => { try { document.documentElement.classList.toggle('gp-pengelola', /#(pengelola|pengaturan-server)/.test(location.hash)); } catch (e) {} };
+    tandai(); window.addEventListener('hashchange', tandai);
+    // (2) Ikon mata
+    const CSS = 'html:not(.gp-pengelola) .gp-adm-only{display:none!important}'
+        + '.gp-eye-wrap{position:relative}.gp-eye-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;cursor:pointer;border-radius:8px;padding:0;opacity:.75;color:inherit}'
+        + '.gp-eye-btn:hover,.gp-eye-btn:focus-visible{opacity:1;background:rgba(127,127,127,.18);outline:none}.gp-eye-btn svg{width:18px;height:18px;pointer-events:none}';
+    const st = document.createElement('style'); st.textContent = CSS; (document.head || document.documentElement).appendChild(st);
+    const ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    function pasang(inp) {
+        if (!inp || inp.dataset.gpEye || inp.type !== 'password') return;
+        const nx = inp.nextElementSibling;
+        if (nx && nx.tagName === 'BUTTON') { inp.dataset.gpEye = 'ada'; return; }        // sudah punya tombol mata sendiri
+        inp.dataset.gpEye = '1';
+        const cs = getComputedStyle(inp), blok = cs.display === 'block' || cs.width === '100%' || /w-full/.test(inp.className);
+        const w = document.createElement('span'); w.className = 'gp-eye-wrap'; w.style.display = blok ? 'block' : 'inline-block';
+        if (!blok && cs.width) w.style.width = cs.width;
+        inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+        const pr = parseFloat(cs.paddingRight) || 0; if (pr < 40) inp.style.paddingRight = '40px';
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'gp-eye-btn'; b.setAttribute('aria-label', 'Tampilkan atau sembunyikan sandi'); b.title = 'Tampilkan/sembunyikan'; b.tabIndex = 0; b.innerHTML = ON;
+        try { b.style.color = cs.color; } catch (e) {}
+        b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const lihat = inp.type === 'password'; inp.type = lihat ? 'text' : 'password'; b.innerHTML = lihat ? OFF : ON; try { inp.focus(); } catch (x) {} });
+        w.appendChild(b);
+    }
+    function pindai(akar) { try { (akar || document).querySelectorAll('input[type="password"]').forEach(pasang); } catch (e) {} }
+    let tm = null; const tunda = () => { if (tm) return; tm = setTimeout(() => { tm = null; pindai(); }, 80); };
+    function mulai() { pindai(); try { new MutationObserver(tunda).observe(document.body, { childList: true, subtree: true }); } catch (e) {} }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mulai); else mulai();
+})();
+/* GP-UI:END */
 </script>
 </body>
 </html>
